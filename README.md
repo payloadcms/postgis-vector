@@ -8,6 +8,18 @@ postgresql,postgis docker container with pgvector added
 podman pull ghcr.io/payloadcms/postgis-vector:latest
 ```
 
+## What's inside
+
+| Component  | Version | Source                                                                                    |
+| ---------- | ------- | ----------------------------------------------------------------------------------------- |
+| PostgreSQL | 17.12   | [`postgres:17-bookworm`](https://hub.docker.com/_/postgres) (latest 17.x at build time)   |
+| PostGIS    | 3.7.0   | [PGDG apt repo](https://wiki.postgresql.org/wiki/Apt) (latest 3.x at build time)          |
+| pgvector   | 1.0.0   | Built from source, pinned via `PG_VECTOR_VERSION` in the [Dockerfile](./Dockerfile)       |
+
+Images are published for `linux/amd64` and `linux/arm64`.
+
+Only the `vector` extension is created automatically (in `$POSTGRES_DB`). PostGIS and the other bundled extensions are installed, but not created on init, to prevent "You're about to delete spatial_ref_sys table" drizzle schema prompts on first run. Create them with `CREATE EXTENSION` when needed.
+
 ## Build
 
 ```sh
@@ -27,21 +39,56 @@ $ su - postgres
 $ psql
 postgres=# \dx
 
+                             List of installed extensions
+  Name   | Version |   Schema   |                     Description
+---------+---------+------------+------------------------------------------------------
+ plpgsql | 1.0     | pg_catalog | PL/pgSQL procedural language
+ vector  | 1.0.0   | public     | vector data type and ivfflat and hnsw access methods
+(2 rows)
 
-                                           List of installed extensions
-          name          | default_version | installed_version |                          comment                           
-------------------------+-----------------+-------------------+------------------------------------------------------------
- fuzzystrmatch          | 1.2             | 1.2               | determine similarities and distance between strings
- plpgsql                | 1.0             | 1.0               | PL/pgSQL procedural language
- vector                 | 0.8.0           | 0.8.0             | vector data type and ivfflat and hnsw access methods
- postgis                | 3.5.2           | 3.5.2             | PostGIS geometry and geography spatial types and functions
- postgis_topology       | 3.5.2           | 3.5.2             | PostGIS topology spatial types and functions
- postgis_tiger_geocoder | 3.5.2           | 3.5.2             | PostGIS tiger geocoder and reverse geocoder
-(6 rows)
+##
+# To enable PostGIS (and the other bundled extensions listed below)
+##
+postgres=# CREATE EXTENSION postgis;
+
+##
+# To list the bundled extensions and their versions
+##
+postgres=# SELECT name, default_version, installed_version, comment FROM pg_available_extensions
+             WHERE name IN ('plpgsql', 'vector', 'postgis', 'postgis_raster', 'postgis_topology', 'postgis_sfcgal',
+                            'fuzzystrmatch', 'postgis_tiger_geocoder', 'address_standardizer', 'address_standardizer_data_us')
+             ORDER BY installed_version IS NULL, name;
+
+             name             | default_version | installed_version |                               comment
+------------------------------+-----------------+-------------------+----------------------------------------------------------------------
+ plpgsql                      | 1.0             | 1.0               | PL/pgSQL procedural language
+ vector                       | 1.0.0           | 1.0.0             | vector data type and ivfflat and hnsw access methods
+ address_standardizer         | 3.7             |                   | Parse addresses into constituent elements (street name, number, etc)
+ address_standardizer_data_us | 3.7             |                   | Address Standardizer US dataset example
+ fuzzystrmatch                | 1.2             |                   | determine similarities and distance between strings
+ postgis                      | 3.7.0           |                   | PostGIS geometry and geography spatial types and functions
+ postgis_raster               | 3.7.0           |                   | PostGIS raster types and functions
+ postgis_sfcgal               | 3.7.0           |                   | PostGIS SFCGAL functions
+ postgis_tiger_geocoder       | 2025.2          |                   | PostGIS tiger geocoder and reverse geocoder
+ postgis_topology             | 3.7.0           |                   | PostGIS topology spatial types and functions
+(10 rows)
 
 ##
 # To list all available extensions
 ##
 postgres=# select * from pg_available_extensions;
 
+```
+
+## Upgrading an existing database
+
+Init scripts only run on an empty data directory. If you reuse a data volume created by an older image, update the extensions in each database that uses them:
+
+```sql
+-- Since PostGIS 3.7, the tiger geocoder is a separate project that can't be upgraded from older PostGIS versions
+-- (e.g. 3.5.3). Drop it first and re-create it afterwards if you need it (CREATE EXTENSION postgis_tiger_geocoder;)
+DROP EXTENSION IF EXISTS postgis_tiger_geocoder;
+
+ALTER EXTENSION vector UPDATE;
+SELECT postgis_extensions_upgrade(); -- only if PostGIS is installed
 ```
