@@ -46,6 +46,6 @@ RUN apt-get update \
   && apt-mark unhold locales \
   && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 
-# Only the vector extension is created on init. The postgis extension is intentionally not created automatically,
-# to prevent "You're about to delete spatial_ref_sys table with 8500 items" drizzle schema prompts on first run
-COPY ./initdb-extensions.sh /docker-entrypoint-initdb.d/20_extensions.sh
+# No extensions are created on init: apps create the ones they need (e.g. via Payload's `extensions` adapter option).
+# Auto-creating postgis in particular would cause "You're about to delete spatial_ref_sys table with 8500 items"
+# drizzle schema prompts on first run
